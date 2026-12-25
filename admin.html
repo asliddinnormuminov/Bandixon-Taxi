@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bandixon Taxi — Admin Panel</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f3f4f6; color: #111827; }
+    header { background: #14261c; color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; }
+    main { max-width: 900px; margin: 18px auto; padding: 0 14px; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .docs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+    .doc-item { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px; font-size: 12px; }
+    .doc-item img { width: 100%; height: 140px; object-fit: cover; border-radius: 6px; margin-top: 4px; cursor: pointer; }
+    input { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; margin-bottom: 8px; }
+    button { padding: 10px 14px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #d4a017; color: #111; }
+    .btn-approve { background: #16a34a; color: #fff; }
+    .btn-reject { background: #dc2626; color: #fff; }
+    .btn-logout { background: rgba(255,255,255,.15); color: #fff; }
+    .actions { display: flex; gap: 8px; margin-top: 6px; }
+    .hidden { display: none; }
+    .status { font-size: 13px; color: #6b7280; margin-top: 6px; }
+    .error { color: #dc2626; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Bandixon Taxi — Admin</h1>
+    <button id="logoutBtn" class="btn-logout hidden">Chiqish</button>
+  </header>
+
+  <main>
+    <div id="loginBox" class="card">
+      <h2>Admin sifatida kirish</h2>
+      <p class="status">Firebase Authentication’da mavjud admin telefon raqami bilan kiring.</p>
+      <input id="phoneInput" type="tel" placeholder="+998935333606" />
+      <div id="recaptcha-container" style="margin-bottom:10px;"></div>
+      <button id="sendCodeBtn" class="btn-primary">SMS-kod yuborish</button>
+
+      <div id="codeSection" class="hidden" style="margin-top:12px;">
+        <input id="codeInput" type="text" placeholder="6 xonali kod (masalan: 123456)" />
+        <button id="verifyCodeBtn" class="btn-primary">Tasdiqlash</button>
+      </div>
+      <p id="authMsg" class="status"></p>
+    </div>
+
+    <div id="adminBox" class="hidden">
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Kutilayotgan haydovchi arizalari</strong>
+        <span id="countBadge" class="status" style="margin:0;">0 ta</span>
+      </div>
+      <div id="appsContainer"></div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import {
+      getAuth,
+      onAuthStateChanged,
+      RecaptchaVerifier,
+      signInWithPhoneNumber,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import {
+      getDatabase,
+      ref,
+      get,
+      onValue,
+      update
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "API_KEY",
+      authDomain: "LOYIHA_NOMI.firebaseapp.com",
+      databaseURL: "https://LOYIHA_NOMI-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "LOYIHA_NOMI",
+      storageBucket: "LOYIHA_NOMI.appspot.com",
+      messagingSenderId: "SENDER_ID",
+      appId: "APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    const loginBox = document.getElementById("loginBox");
+    const adminBox = document.getElementById("adminBox");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const authMsg = document.getElementById("authMsg");
+    const codeSection = document.getElementById("codeSection");
+    const appsContainer = document.getElementById("appsContainer");
+    const countBadge = document.getElementById("countBadge");
+
+    let confirmationResult = null;
+    let recaptchaVerifier = null;
+
+    function showMsg(text, isError = false) {
+      authMsg.textContent = text;
+      authMsg.className = isError ? "status error" : "status";
+    }
+
+    document.getElementById("sendCodeBtn").onclick = async () => {
+      const phone = document.getElementById("phoneInput").value.trim();
+      if (!phone.startsWith("+")) return showMsg("Raqamni +998... formatida kiriting", true);
+      try {
+        if (!recaptchaVerifier) {
+          recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", { size: "normal" });
+        }
+        confirmationResult = await signInWithPhoneNumber(auth, phone, recaptchaVerifier);
+        codeSection.classList.remove("hidden");
+        showMsg("Kod yuborildi. Uni kiritib tasdiqlang.");
+      } catch (e) {
+        showMsg("Xatolik: " + e.message, true);
+      }
+    };
+
+    document.getElementById("verifyCodeBtn").onclick = async () => {
+      const code = document.getElementById("codeInput").value.trim();
+      if (!confirmationResult) return;
+      try {
+        await confirmationResult.confirm(code);
+        showMsg("Tekshirilmoqda...");
+      } catch (e) {
+        showMsg("Kod xato: " + e.message, true);
+      }
+    };
+
+    logoutBtn.onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        loginBox.classList.remove("hidden");
+        adminBox.classList.add("hidden");
+        logoutBtn.classList.add("hidden");
+        return;
+      }
+
+      try {
+        const adminSnap = await get(ref(db, `admins/${user.uid}`));
+        if (adminSnap.val() !== true) {
+          await signOut(auth);
+          showMsg(`Sizda admin huquqi yo'q. UID: ${user.uid}`, true);
+          return;
+        }
+      } catch (e) {
+        showMsg("Admin tekshiruvida xato: " + e.message, true);
+        return;
+      }
+
+      loginBox.classList.add("hidden");
+      adminBox.classList.remove("hidden");
+      logoutBtn.classList.remove("hidden");
+      listenApplications(user.uid);
+    });
+
+    function renderDoc(label, src) {
+      if (!src) return `<div class="doc-item">${label}<br><small>Yuklanmagan</small></div>`;
+      return `
+        <div class="doc-item">
+          <div>${label}</div>
+          <img src="${src}" alt="${label}" onclick="window.open('${src}', '_blank')" />
+        </div>`;
+    }
+
+    function listenApplications(adminUid) {
+      onValue(ref(db, "driverApplications"), (snap) => {
+        const data = snap.val() || {};
+        const list = Object.entries(data)
+          .filter(([, item]) => !item.status || item.status === "pending")
+          .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+
+        countBadge.textContent = `${list.length} ta`;
+        appsContainer.innerHTML = list.length ? "" : `<div class="card">Hozircha kutilayotgan arizalar yo‘q.</div>`;
+
+        for (const [uid, item] of list) {
+          const docs = item.docs || {};
+          const card = document.createElement("div");
+          card.className = "card";
+          card.innerHTML = `
+            <h3 style="margin:0 0 6px;">${item.carModel || "Noma’lum mashina"} — ${item.plateNumber || "-"}</h3>
+            <div class="status">Telefon: ${item.phone || "-"} | UID: ${uid}</div>
+            <div class="docs">
+              ${renderDoc("Selfi", docs.selfie || item.selfie)}
+              ${renderDoc("Mashina", docs.car || item.car)}
+              ${renderDoc("Texpasport oldi", docs.techFront || item.techFront)}
+              ${renderDoc("Texpasport orqasi", docs.techBack || item.techBack)}
+            </div>
+            <input type="text" class="reason-input" placeholder="Rad etish sababi (ixtiyoriy)" />
+            <div class="actions">
+              <button class="btn-approve">Tasdiqlash</button>
+              <button class="btn-reject">Rad etish</button>
+            </div>
+          `;
+
+          card.querySelector(".btn-approve").onclick = async () => {
+            const now = Date.now();
+            await update(ref(db), {
+              [`driverApplications/${uid}/status`]: "approved",
+              [`driverApplications/${uid}/reviewedAt`]: now,
+              [`driverApplications/${uid}/reviewedBy`]: adminUid,
+              [`drivers/${uid}`]: {
+                carModel: item.carModel || "",
+                plateNumber: item.plateNumber || "",
+                phone: item.phone || "",
+                status: "approved",
+                isOnline: false,
+                approvedAt: now
+              },
+              [`users/${uid}/role`]: "driver"
+            });
+          };
+
+          card.querySelector(".btn-reject").onclick = async () => {
+            const reason = card.querySelector(".reason-input").value.trim() || "Hujjatlar mos kelmadi";
+            const now = Date.now();
+            await update(ref(db), {
+              [`driverApplications/${uid}/status`]: "rejected",
+              [`driverApplications/${uid}/rejectReason`]: reason,
+              [`driverApplications/${uid}/reviewedAt`]: now,
+              [`driverApplications/${uid}/reviewedBy`]: adminUid,
+              [`users/${uid}/role`]: "passenger"
+            });
+          };
+
+          appsContainer.appendChild(card);
+        }
+      }, (err) => {
+        appsContainer.innerHTML = `<div class="card error">Bazani o‘qishda xato: ${err.message}</div>`;
+      });
+    }
+  </script>
+</body>
+</html>
