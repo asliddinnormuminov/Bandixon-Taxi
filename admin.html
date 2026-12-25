@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bandixon Taxi — Admin</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Arial,sans-serif;color:#17231c;background:#f7f9f6}
+    header{padding:14px 16px;background:#172b22;color:#fff;font-weight:700;font-size:19px;display:flex;justify-content:space-between;align-items:center}
+    main{padding:16px;max-width:860px;margin:auto}
+    .panel{background:#fff;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 12px #0000000d}
+    h2{font-size:19px;margin:4px 0 12px}
+    h3{font-size:16px;margin:16px 0 8px}
+    input{width:100%;min-height:46px;margin:5px 0;border-radius:11px;font-size:16px;padding:10px 12px;border:1px solid #aab5ad;background:#fff}
+    button{width:100%;min-height:44px;margin:5px 0;border-radius:11px;font-size:15px;border:0;background:#f2b705;font-weight:700;color:#17231c;cursor:pointer}
+    button.danger{background:#dc2626;color:#fff}
+    button.success{background:#16a34a;color:#fff}
+    .hdr-btn{width:auto;min-height:36px;padding:6px 12px;font-size:13px;margin:0;background:rgba(255,255,255,.16);color:#fff}
+    [hidden]{display:none!important}
+    .card{background:#eef2ec;border-radius:12px;padding:12px;margin:10px 0}
+    .meta{white-space:pre-line;overflow-wrap:anywhere;line-height:1.45;margin-bottom:8px}
+    .muted{color:#627067;font-size:13px}
+    .photos{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0}
+    .photo-box{background:#fff;border-radius:10px;padding:6px;border:1px solid #d5ddd7}
+    .photo-box div{font-size:12px;color:#4a584f;margin-bottom:4px}
+    .photo-box img{width:100%;height:150px;object-fit:cover;border-radius:8px;cursor:pointer;display:block}
+    .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+    @media(max-width:520px){.photos{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header>
+    <span>🚕 Bandixon Taxi — Admin</span>
+    <button id="outBtn" class="hdr-btn" hidden>Chiqish</button>
+  </header>
+
+  <main>
+    <div id="authBox" class="panel">
+      <h2>Admin kirishi</h2>
+      <p class="muted">Telefon raqamingizga SMS-kod yuboramiz.</p>
+      <input id="phone" type="tel" value="+998935333606" autocomplete="tel">
+      <div id="recaptcha-container"></div>
+      <button id="sendCode">SMS-kod yuborish</button>
+      <div id="codeArea" hidden>
+        <input id="smsCode" inputmode="numeric" autocomplete="one-time-code" placeholder="SMS-kodni kiriting">
+        <button id="verifyCode">Kodni tasdiqlash</button>
+      </div>
+      <p id="authStatus" class="muted"></p>
+    </div>
+
+    <div id="adminBox" class="panel" hidden>
+      <h2>Admin paneli</h2>
+      <h3>Ko‘rib chiqilayotgan arizalar</h3>
+      <div id="pending"></div>
+      <h3>Tasdiqlangan haydovchilar</h3>
+      <div id="approved"></div>
+      <h3>Rad etilgan / bloklanganlar</h3>
+      <div id="other"></div>
+    </div>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyAMK9ODKVDqcT4amWqebPGZrpj-70j9wjo",
+      authDomain: "bandixon-taxi.firebaseapp.com",
+      databaseURL: "https://bandixon-taxi-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "bandixon-taxi",
+      appId: "1:830980808428:web:e4265c1560fd136966cfc9"
+    };
+    firebase.initializeApp(firebaseConfig);
+
+    const auth = firebase.auth();
+    const db = firebase.database();
+    const $ = id => document.getElementById(id);
+    const ADMIN_UIDS = ["pikJbYRSC8RBfKhNqH8nx8KjYml1", "kCtJeXkxNRdhcrV0krjIxZoZ4If1"];
+
+    let confirmation = null;
+    let driversRef = null;
+    const fail = e => alert("Xatolik: " + (e.message || e));
+
+    function startCaptcha() {
+      if (window.recaptchaVerifier) return;
+      window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier("recaptcha-container", { size: "normal" });
+      window.recaptchaVerifier.render();
+    }
+
+    $("sendCode").onclick = async () => {
+      try {
+        let n = $("phone").value.trim().replace(/[^\d+]/g, "");
+        if (!n) return alert("Telefon raqamini kiriting.");
+        if (n.startsWith("0")) n = "+998" + n.slice(1);
+        if (!n.startsWith("+")) n = "+" + n;
+        startCaptcha();
+        confirmation = await auth.signInWithPhoneNumber(n, window.recaptchaVerifier);
+        $("codeArea").hidden = false;
+        $("authStatus").textContent = "Kod yuborildi.";
+      } catch (e) { fail(e); }
+    };
+
+    $("verifyCode").onclick = async () => {
+      try {
+        await confirmation.confirm($("smsCode").value.trim());
+      } catch (e) { fail(e); }
+    };
+
+    $("outBtn").onclick = async () => {
+      if (driversRef) driversRef.off();
+      await auth.signOut();
+      location.reload();
+    };
+
+    function renderPhotos(photos = {}) {
+      const items = [
+        ["Selfi", photos.selfie],
+        ["Mashina", photos.car],
+        ["Texpasport oldi", photos.techFront],
+        ["Texpasport orqasi", photos.techBack]
+      ];
+      return `<div class="photos">${items.map(([label, src]) => `
+        <div class="photo-box">
+          <div>${label}</div>
+          ${src ? `<img src="${src}" alt="${label}">` : `<span class="muted">Rasm yo‘q</span>`}
+        </div>
+      `).join("")}</div>`;
+    }
+
+    function makeBtn(label, cls, fn) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.onclick = fn;
+      return b;
+    }
+
+    function drawDrivers() {
+      if (driversRef) driversRef.off();
+      driversRef = db.ref("drivers");
+      driversRef.on("value", snap => {
+        $("pending").textContent = "";
+        $("approved").textContent = "";
+        $("other").textContent = "";
+
+        snap.forEach(child => {
+          const uid = child.key;
+          const d = child.val() || {};
+          const status = d.status || "pending";
+
+          const card = document.createElement("div");
+          card.className = "card";
+
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent =
+            `${d.name || "Noma’lum"} (${status})\n` +
+            `Tel: ${d.phone || "-"}\n` +
+            `${d.car || "-"} — ${d.plate || "-"}\n` +
+            `UID: ${uid}` +
+            (d.rejectReason ? `\nSabab: ${d.rejectReason}` : "");
+          card.appendChild(meta);
+          card.insertAdjacentHTML("beforeend", renderPhotos(d.photos));
+
+          const actions = document.createElement("div");
+          actions.className = "actions";
+
+          const setStatus = async (newStatus, extra = {}) => {
+            try {
+              const updates = {};
+              updates[`drivers/${uid}/status`] = newStatus;
+              updates[`drivers/${uid}/reviewedAt`] = Date.now();
+              updates[`drivers/${uid}/reviewedBy`] = auth.currentUser.uid;
+              if (newStatus === "approved") {
+                updates[`drivers/${uid}/rejectReason`] = null;
+                updates[`users/${uid}/role`] = "driver";
+              } else {
+                Object.assign(updates, extra);
+              }
+              await db.ref().update(updates);
+              alert("Saqlandi: " + newStatus);
+            } catch (e) { fail(e); }
+          };
+
+          if (status === "pending") {
+            actions.append(
+              makeBtn("Tasdiqlash", "success", () => setStatus("approved")),
+              makeBtn("Rad etish", "danger", () => {
+                const reason = prompt("Rad etish sababi:", "Hujjatlar mos kelmadi");
+                if (reason === null) return;
+                setStatus("rejected", { [`drivers/${uid}/rejectReason`]: reason.trim() || "Hujjatlar mos kelmadi" });
+              })
+            );
+          } else if (status === "approved") {
+            actions.append(makeBtn("Bloklash", "danger", () => setStatus("blocked")));
+          } else {
+            actions.append(makeBtn("Qayta tasdiqlash", "success", () => setStatus("approved")));
+          }
+
+          card.appendChild(actions);
+          if (status === "pending") $("pending").appendChild(card);
+          else if (status === "approved") $("approved").appendChild(card);
+          else $("other").appendChild(card);
+        });
+
+        if (!$("pending").children.length) $("pending").innerHTML = `<p class="muted">Arizalar yo‘q.</p>`;
+        if (!$("approved").children.length) $("approved").innerHTML = `<p class="muted">Tasdiqlangan haydovchilar yo‘q.</p>`;
+        if (!$("other").children.length) $("other").innerHTML = `<p class="muted">Bo‘sh.</p>`;
+      }, fail);
+    }
+
+    auth.onAuthStateChanged(async user => {
+      if (!user) {
+        $("authBox").hidden = false;
+        $("adminBox").hidden = true;
+        $("outBtn").hidden = true;
+        return;
+      }
+
+      let isAdmin = ADMIN_UIDS.includes(user.uid);
+      try {
+        const snap = await db.ref("admins/" + user.uid).get();
+        if (snap.val() === true) isAdmin = true;
+      } catch (_) {}
+
+      if (!isAdmin) {
+        $("authBox").hidden = false;
+        $("adminBox").hidden = true;
+        $("outBtn").hidden = false;
+        $("authStatus").textContent = `Bu akkaunt admin emas. UID: ${user.uid}`;
+        return;
+      }
+
+      $("authBox").hidden = true;
+      $("adminBox").hidden = false;
+      $("outBtn").hidden = false;
+      drawDrivers();
+    });
+  </script>
+</body>
+</html>
