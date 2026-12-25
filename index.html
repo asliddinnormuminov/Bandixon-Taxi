@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bandixon Taxi</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#17231c;background:#f7f9f6}header{padding:14px 16px;background:#172b22;color:white;font-weight:700;font-size:20px}#map{height:36vh;min-height:220px}section{padding:16px;max-width:720px;margin:auto}.panel{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 12px #0000000d}h2{font-size:19px;margin:4px 0 12px}p{line-height:1.45}input,button{width:100%;min-height:46px;margin:5px 0;border-radius:11px;font-size:16px;padding:10px 12px}input{border:1px solid #aab5ad;background:white}button{border:0;background:#f2b705;font-weight:700;color:#17231c;cursor:pointer}button.secondary{background:#e8eee9}button.danger{background:#f5d8d5}.hidden,[hidden]{display:none!important}.card{background:#eef2ec;border-radius:12px;padding:12px;margin:9px 0;white-space:pre-line;overflow-wrap:anywhere}.muted{color:#627067;font-size:13px}.photo{font-size:14px}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:440px){.row{grid-template-columns:1fr}}
+</style></head><body>
+<header>🚕 Bandixon Taxi</header>
+<div id="map"></div>
+<section>
+<div id="authBox" class="panel">
+<h2>Telefon orqali kirish</h2>
+<p class="muted">Telefon raqamingizga SMS-kod yuboramiz.</p>
+<input id="phone" type="tel" placeholder="+998901234567" autocomplete="tel">
+<div id="recaptcha-container"></div>
+<button id="sendCode">SMS-kod yuborish</button>
+<div id="codeArea" hidden><input id="smsCode" inputmode="numeric" autocomplete="one-time-code" placeholder="SMS-kodni kiriting"><button id="verifyCode">Kodni tasdiqlash</button></div>
+</div>
+
+<div id="roleBox" class="panel" hidden><h2>Davom etish uchun tanlang</h2><button id="asPassenger">Yo‘lovchi</button><button id="asDriver">Haydovchi</button></div>
+
+<div id="pass" hidden>
+<div class="panel"><p>Turgan joyingizni kartada bosing.</p><input id="from" placeholder="Qayerdan (mo‘ljal)"><input id="to" placeholder="Qayerga"><button id="order">Taksi chaqirish</button><div id="mine"></div></div>
+<div class="panel"><h2>Birga ketish</h2><div id="trips"></div></div>
+<button class="secondary" id="passOut">Chiqish</button>
+</div>
+
+<div id="driverApply" class="panel" hidden>
+<h2>Haydovchi ma’lumotlari</h2>
+<input id="driverName" placeholder="Ism-familiya">
+<input id="car" placeholder="Mashina rusumi">
+<input id="plate" placeholder="Davlat raqami">
+<label class="photo">Selfi — profil rasmi<input id="selfie" type="file" accept="image/*" capture="user"></label>
+<label class="photo">Mashina rasmi<input id="carPhoto" type="file" accept="image/*" capture="environment"></label>
+<label class="photo">Texpasport old tomoni<input id="techFront" type="file" accept="image/*" capture="environment"></label>
+<label class="photo">Texpasport orqa tomoni<input id="techBack" type="file" accept="image/*" capture="environment"></label>
+<p class="muted">Rasmlar hajmi avtomatik kichraytiriladi. Hozircha Firebase Realtime Database’da saqlanadi; maxfiy hujjat rasmlarini joylashdan oldin xavfsizlik qoidalarini sozlash zarur.</p>
+<button id="submitApply">Arizani yuborish</button><div id="applyStatus"></div>
+<button class="secondary" id="applyPassenger">Yo‘lovchi sifatida davom etish</button><button class="secondary" id="driverOut">Chiqish</button>
+</div>
+
+<div id="drv" hidden>
+<div class="panel"><h2>Haydovchi paneli</h2><div id="driverStatus"></div><h2>Buyurtmalar</h2><div id="orders"></div></div>
+<div class="panel"><h2>Safar e’lon qilish</h2><input id="route" placeholder="Masalan: Bandixon — Qiziriq"><input id="time" placeholder="Ketish vaqti"><input id="seats" type="number" min="1" placeholder="Bo‘sh joylar soni"><button id="post">E’lon qilish</button></div>
+<button class="secondary" id="driverAsPassenger">Yo‘lovchi sifatida buyurtma berish</button><button class="secondary" id="out">Chiqish</button>
+</div>
+
+<div id="admin" class="panel" hidden><h2>Admin paneli</h2><h3>Ko‘rib chiqilayotgan arizalar</h3><div id="pending"></div><h3>Tasdiqlangan haydovchilar</h3><div id="approved"></div><button class="secondary" id="adminOut">Chiqish</button></div>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig={apiKey:"AIzaSyAMK9ODKVDqcT4amWqebPGZrpj-70j9wjo",authDomain:"bandixon-taxi.firebaseapp.com",databaseURL:"https://bandixon-taxi-default-rtdb.europe-west1.firebasedatabase.app",projectId:"bandixon-taxi",appId:"1:830980808428:web:e4265c1560fd136966cfc9"};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.database(),$=id=>document.getElementById(id);
+const ADMIN_UID="kCtJeXkxNRdhcrV0krjIxZoZ4If1";
+const map=L.map('map').setView([38.5,67.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);map.locate({setView:true,maxZoom:15});
+let point=null,pin=null,confirmation=null,currentDriver=null,role=null,watchRef=null;
+map.on('click',e=>{point={lat:e.latlng.lat,lng:e.latlng.lng};if(pin)pin.setLatLng(point);else pin=L.marker(point).addTo(map)});
+const fail=e=>alert('Xatolik: '+(e.message||e));
+function show(id,on=true){$(id).hidden=!on}
+function card(box,text,actions=[]){const d=document.createElement('div');d.className='card';d.textContent=text;actions.forEach(([label,fn,cls])=>{const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.onclick=fn;d.append(b)});box.append(d)}
+function resetViews(){['authBox','roleBox','pass','driverApply','drv','admin'].forEach(x=>show(x,false))}
+function drawRole(){resetViews();show('roleBox')}
+function drawPassenger(){resetViews();show('pass');showTrips();if(localStorage.lastOrder)watchOrder(localStorage.lastOrder)}
+function drawDriverApply(){resetViews();show('driverApply');}
+function drawDriver(d){currentDriver=d;resetViews();show('drv');$('driverStatus').textContent='Haydovchi tasdiqlangan.';showOrders();showTrips()}
+function startCaptcha(){if(window.recaptchaVerifier)return;window.recaptchaVerifier=new firebase.auth.RecaptchaVerifier('recaptcha-container',{size:'normal'});window.recaptchaVerifier.render()}
+$('sendCode').onclick=async()=>{try{let n=$('phone').value.trim().replace(/[^\d+]/g,'');if(!n)return alert('Telefon raqamini kiriting.');if(n.startsWith('0'))n='+998'+n.slice(1);if(!n.startsWith('+'))n='+'+n;startCaptcha();confirmation=await auth.signInWithPhoneNumber(n,window.recaptchaVerifier);show('codeArea')}catch(e){fail(e)}};
+$('verifyCode').onclick=async()=>{try{await confirmation.confirm($('smsCode').value.trim())}catch(e){fail(e)}};
+async function chooseRole(r){role=r;await db.ref('users/'+auth.currentUser.uid).update({role:r,phone:auth.currentUser.phoneNumber||''});if(r==='passenger')drawPassenger();else{const s=await db.ref('drivers/'+auth.currentUser.uid).get();const d=s.val();if(d&&d.status==='approved')drawDriver(d);else if(d&&d.status==='pending'){drawDriverApply();$('applyStatus').textContent='Arizangiz ko‘rib chiqilmoqda.'}else drawDriverApply()}}
+$('asPassenger').onclick=()=>chooseRole('passenger').catch(fail);$('asDriver').onclick=()=>chooseRole('driver').catch(fail);$('applyPassenger').onclick=()=>chooseRole('passenger').catch(fail);$('driverAsPassenger').onclick=()=>drawPassenger();
+function compress(file){return new Promise((resolve,reject)=>{if(!file)return reject(new Error('Barcha 4 ta rasmni tanlang.'));const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const c=document.createElement('canvas'),scale=Math.min(1,900/Math.max(img.width,img.height));c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);resolve(c.toDataURL('image/jpeg',.62))};img.onerror=reject;img.src=url})}
+$('submitApply').onclick=async()=>{try{const u=auth.currentUser;if(!$('driverName').value.trim()||!$('car').value.trim()||!$('plate').value.trim())return alert('Ism, mashina rusumi va raqamini kiriting.');$('submitApply').disabled=true;$('applyStatus').textContent='Rasmlar tayyorlanmoqda…';const [selfie,carPhoto,techFront,techBack]=await Promise.all(['selfie','carPhoto','techFront','techBack'].map(id=>compress($(id).files[0])));const data={name:$('driverName').value.trim(),phone:u.phoneNumber||'',car:$('car').value.trim(),plate:$('plate').value.trim(),photos:{selfie,car:carPhoto,techFront,techBack},status:'pending',createdAt:Date.now()};await db.ref('drivers/'+u.uid).set(data);$('applyStatus').textContent='Ariza yuborildi. Admin tasdig‘ini kuting.'}catch(e){fail(e)}finally{$('submitApply').disabled=false}};
+function send(extra={}){const u=auth.currentUser;if(!u||!point)return alert('Avval tizimga kiring va kartada joyni belgilang.');const ref=db.ref('orders').push();ref.set({uid:u.uid,tel:u.phoneNumber||'',from:$('from').value,to:$('to').value,point,status:'new',...extra}).then(()=>{localStorage.lastOrder=ref.key;watchOrder(ref.key)}).catch(fail)}
+$('order').onclick=()=>send();
+function watchOrder(id){if(watchRef)watchRef.off();watchRef=db.ref('orders/'+id);watchRef.on('value',s=>{const o=s.val();$('mine').textContent='';if(!o)return;if(o.status==='new')card($('mine'),'Haydovchi qidirilmoqda…',[['Bekor qilish',()=>watchRef.update({status:'cancelled'})]]);else if(o.driver)card($('mine'),`Haydovchi: ${o.driver.name}\n${o.driver.car}, ${o.driver.plate}\n${o.driver.phone}`,[['Qo‘ng‘iroq qilish',()=>location.href='tel:'+o.driver.phone]])})}
+function showTrips(){db.ref('trips').off();db.ref('trips').on('value',s=>{$('trips').textContent='';s.forEach(t=>{const v=t.val();if(v.seats>0)card($('trips'),`${v.route}\nVaqti: ${v.time}\nBo‘sh joy: ${v.seats}`,[['Qo‘shilaman',()=>send({trip:t.key,to:v.route})]])})},fail)}
+function accept(id,o){db.ref('orders/'+id).transaction(x=>{if(!x||x.status!=='new')return;return {...x,status:'taken',driverId:auth.currentUser.uid,driver:currentDriver}}).then(r=>{if(!r.committed)alert('Buyurtma band.');else if(o.trip)db.ref('trips/'+o.trip+'/seats').transaction(n=>n>0?n-1:n)}).catch(fail)}
+function showOrders(){db.ref('orders').off();db.ref('orders').on('value',s=>{$('orders').textContent='';s.forEach(c=>{const o=c.val(),mine=o.driverId===auth.currentUser.uid;if(o.status!=='new'&&!(o.status==='taken'&&mine))return;const a=[['Kartada ko‘rish',()=>{if(o.point){pin?pin.setLatLng(o.point):pin=L.marker(o.point).addTo(map);map.setView(o.point,16);scrollTo(0,0)}}]];if(mine)a.push(['Qo‘ng‘iroq qilish',()=>location.href='tel:'+o.tel],['Tugatildi',()=>c.ref.update({status:'done'})]);else a.push(['Qabul qilaman',()=>accept(c.key,o)]);card($('orders'),`${o.from||''} → ${o.to||''}`,a)})},fail)}
+$('post').onclick=()=>{if(!currentDriver)return;db.ref('trips').push({uid:auth.currentUser.uid,route:$('route').value,time:$('time').value,seats:Number($('seats').value)}).then(()=>alert('Safar e’lon qilindi.')).catch(fail)};
+function adminPanel(){resetViews();show('admin');db.ref('pendingDrivers').off();db.ref('drivers').on('value',s=>{ $('pending').textContent='';$('approved').textContent='';s.forEach(c=>{const d=c.val();if(d.status==='pending')card($('pending'),`${d.name}\n${d.phone}\n${d.car} — ${d.plate}`,[['Tasdiqlash',()=>c.ref.update({status:'approved'}).then(()=>alert('Tasdiqlandi')).catch(fail)],['Rad etish',()=>c.ref.update({status:'rejected'}).catch(fail),'danger']]);if(d.status==='approved')card($('approved'),`${d.name}\n${d.phone}\n${d.car} — ${d.plate}`,[['Bloklash',()=>c.ref.update({status:'blocked'}).catch(fail),'danger']])})},fail)}
+async function enter(u){if(!u){resetViews();show('authBox');return}if(u.uid===ADMIN_UID){adminPanel();return}const us=await db.ref('users/'+u.uid).get();if(!us.exists()||!us.val().role){drawRole();return}const r=us.val().role;if(r==='passenger'){drawPassenger();return}const ds=await db.ref('drivers/'+u.uid).get(),d=ds.val();if(d&&d.status==='approved')drawDriver(d);else drawDriverApply()}
+auth.onAuthStateChanged(u=>enter(u).catch(fail));
+async function logout(){await auth.signOut();location.reload()}
+['passOut','driverOut','out','adminOut'].forEach(id=>$(id).onclick=logout);
+</script></body></html>
